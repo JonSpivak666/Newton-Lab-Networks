@@ -1,17 +1,11 @@
 import pandas as pd
 import streamlit as st
 
-from core.exceptions import AlgorithmExecutionError, GraphValidationError
 from services.graph_service import create_graph_from_dataframes
+from services.import_service import load_nodes_from_csv, load_nodes_from_excel
 from services.optimization_service import run_minimum_cost_flow
-from services.import_service import (
-    load_edges_from_csv,
-    load_edges_from_excel,
-    load_nodes_from_csv,
-    load_nodes_from_excel,
-)
-from services.export_service import dataframe_to_csv_bytes, dataframe_to_excel_bytes
 from ui.input_forms import render_edges_editor, render_nodes_editor
+from ui.shared import handle_page_errors, load_file_or_default, render_download_buttons
 from visualization.plotly_graphs import create_network_plot
 from visualization.result_visualizer import visualize_solution
 
@@ -35,38 +29,6 @@ def _get_default_edges():
             "cost": [4, 6, 5, 3, 2, 4, 3, 1],
         }
     )
-
-
-def _load_nodes_file(uploaded_file):
-    if uploaded_file is None:
-        return _get_default_nodes()
-
-    file_name = uploaded_file.name.lower()
-
-    if file_name.endswith(".csv"):
-        return load_nodes_from_csv(uploaded_file)
-
-    if file_name.endswith(".xlsx"):
-        return load_nodes_from_excel(uploaded_file)
-
-    st.warning("Formato de nodos no soportado. Usa CSV o XLSX.")
-    return _get_default_nodes()
-
-
-def _load_edges_file(uploaded_file):
-    if uploaded_file is None:
-        return _get_default_edges()
-
-    file_name = uploaded_file.name.lower()
-
-    if file_name.endswith(".csv"):
-        return load_edges_from_csv(uploaded_file)
-
-    if file_name.endswith(".xlsx"):
-        return load_edges_from_excel(uploaded_file)
-
-    st.warning("Formato de arcos no soportado. Usa CSV o XLSX.")
-    return _get_default_edges()
 
 
 def render_min_cost_flow_page():
@@ -99,8 +61,18 @@ def render_min_cost_flow_page():
             key="min_cost_edges_file_uploader",
         )
 
-    nodes_source = _load_nodes_file(uploaded_nodes_file)
-    edges_source = _load_edges_file(uploaded_edges_file)
+    nodes_source = load_file_or_default(
+        uploaded_nodes_file,
+        _get_default_nodes,
+        csv_loader=load_nodes_from_csv,
+        excel_loader=load_nodes_from_excel,
+        unsupported_msg="Formato de nodos no soportado. Usa CSV o XLSX.",
+    )
+    edges_source = load_file_or_default(
+        uploaded_edges_file,
+        _get_default_edges,
+        unsupported_msg="Formato de arcos no soportado. Usa CSV o XLSX.",
+    )
 
     st.subheader("Nodos: oferta, demanda y transbordo")
 
@@ -116,88 +88,66 @@ def render_min_cost_flow_page():
         key="min_cost_edges_editor",
     )
 
-    try:
-        total_supply = nodes_df["supply"].sum()
+    _solve_section(edges_df, nodes_df)
 
-        st.metric("Balance total oferta-demanda", total_supply)
 
-        graph = create_graph_from_dataframes(
-            edges=edges_df,
-            nodes=nodes_df,
-            directed=True,
-        )
+@handle_page_errors
+def _solve_section(edges_df, nodes_df):
+    total_supply = nodes_df["supply"].sum()
 
-        st.subheader("Red original")
+    st.metric("Balance total oferta-demanda", total_supply)
 
-        original_fig = create_network_plot(
-            graph,
-            title="Red dirigida con costos",
+    graph = create_graph_from_dataframes(
+        edges=edges_df,
+        nodes=nodes_df,
+        directed=True,
+    )
+
+    st.subheader("Red original")
+
+    original_fig = create_network_plot(
+        graph,
+        title="Red dirigida con costos",
+        edge_label="cost",
+    )
+
+    st.plotly_chart(original_fig, use_container_width=True)
+
+    if st.button("Resolver flujo a costo mínimo", type="primary"):
+        result = run_minimum_cost_flow(graph)
+
+        st.success("Flujo a costo mínimo calculado correctamente.")
+
+        st.metric("Costo mínimo total", result["total_cost"])
+
+        st.subheader("Flujos óptimos por arco")
+
+        flow_table = pd.DataFrame(result["flow_edges"])
+
+        if not flow_table.empty:
+            flow_table["total_minimum_cost"] = result["total_cost"]
+
+            st.dataframe(flow_table, use_container_width=True)
+
+            render_download_buttons(
+                flow_table,
+                csv_filename="minimum_cost_flow_result.csv",
+                excel_filename="minimum_cost_flow_result.xlsx",
+                sheet_name="minimum_cost_flow",
+            )
+        else:
+            st.warning("No se encontraron arcos con flujo positivo.")
+
+        st.subheader("Red con arcos utilizados")
+
+        solution_fig = visualize_solution(
+            graph=graph,
+            solution_edges=result["flow_edge_pairs"],
+            title="Flujo a costo mínimo resaltado",
             edge_label="cost",
         )
 
-        st.plotly_chart(original_fig, use_container_width=True)
+        st.plotly_chart(solution_fig, use_container_width=True)
 
-        if st.button("Resolver flujo a costo mínimo", type="primary"):
-            result = run_minimum_cost_flow(graph)
-
-            st.success("Flujo a costo mínimo calculado correctamente.")
-
-            st.metric("Costo mínimo total", result["total_cost"])
-
-            st.subheader("Flujos óptimos por arco")
-
-            flow_table = pd.DataFrame(result["flow_edges"])
-
-            if not flow_table.empty:
-                flow_table["total_minimum_cost"] = result["total_cost"]
-
-                st.dataframe(flow_table, use_container_width=True)
-
-                csv_data = dataframe_to_csv_bytes(flow_table)
-                excel_data = dataframe_to_excel_bytes(
-                    flow_table,
-                    sheet_name="minimum_cost_flow",
-                )
-
-                download_col1, download_col2 = st.columns(2)
-
-                with download_col1:
-                    st.download_button(
-                        label="Descargar resultado CSV",
-                        data=csv_data,
-                        file_name="minimum_cost_flow_result.csv",
-                        mime="text/csv",
-                    )
-
-                with download_col2:
-                    st.download_button(
-                        label="Descargar resultado Excel",
-                        data=excel_data,
-                        file_name="minimum_cost_flow_result.xlsx",
-                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                    )
-            else:
-                st.warning("No se encontraron arcos con flujo positivo.")
-
-            st.subheader("Red con arcos utilizados")
-
-            solution_fig = visualize_solution(
-                graph=graph,
-                solution_edges=result["flow_edge_pairs"],
-                title="Flujo a costo mínimo resaltado",
-                edge_label="cost",
-            )
-
-            st.plotly_chart(solution_fig, use_container_width=True)
-
-            with st.expander("Ver diccionario de flujo completo"):
-                st.json(result["flow_dict"])
-
-    except GraphValidationError as error:
-        st.error(f"Error de validación: {error}")
-
-    except AlgorithmExecutionError as error:
-        st.error(f"Error al ejecutar el algoritmo: {error}")
-
-    except Exception as error:
-        st.error(f"Error inesperado: {error}")
+        with st.expander("Ver diccionario de flujo completo"):
+            st.json(result["flow_dict"])

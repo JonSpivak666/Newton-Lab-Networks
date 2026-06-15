@@ -1,13 +1,11 @@
 import pandas as pd
 import streamlit as st
 
-from core.exceptions import AlgorithmExecutionError, GraphValidationError
 from services.graph_service import create_graph_from_dataframes
 from services.optimization_service import run_shortest_path
-from services.import_service import load_edges_from_csv, load_edges_from_excel
-from services.export_service import dataframe_to_csv_bytes, dataframe_to_excel_bytes
 from ui.input_forms import render_edges_editor
 from ui.result_panels import render_path
+from ui.shared import handle_page_errors, load_file_or_default, render_download_buttons
 from visualization.result_visualizer import visualize_solution
 from visualization.plotly_graphs import create_network_plot
 
@@ -22,22 +20,6 @@ def _get_default_edges():
             "cost": [0, 0, 0, 0, 0, 0],
         }
     )
-
-
-def _load_edges_file(uploaded_file):
-    if uploaded_file is None:
-        return _get_default_edges()
-
-    file_name = uploaded_file.name.lower()
-
-    if file_name.endswith(".csv"):
-        return load_edges_from_csv(uploaded_file)
-
-    if file_name.endswith(".xlsx"):
-        return load_edges_from_excel(uploaded_file)
-
-    st.warning("Formato no soportado. Usa CSV o XLSX.")
-    return _get_default_edges()
 
 
 def render_shortest_path_page():
@@ -56,7 +38,7 @@ def render_shortest_path_page():
         key="shortest_path_file_uploader",
     )
 
-    edges_source = _load_edges_file(uploaded_file)
+    edges_source = load_file_or_default(uploaded_file, _get_default_edges)
 
     st.subheader("Datos de la red")
 
@@ -77,98 +59,79 @@ def render_shortest_path_page():
             }[value],
         )
 
-    try:
-        graph = create_graph_from_dataframes(
-            edges=edges_df,
-            directed=True,
+    _solve_section(edges_df, method, col2, col3)
+
+
+@handle_page_errors
+def _solve_section(edges_df, method, col2, col3):
+    graph = create_graph_from_dataframes(
+        edges=edges_df,
+        directed=True,
+    )
+
+    nodes = list(graph.nodes())
+
+    with col2:
+        source = st.selectbox("Nodo origen", options=nodes)
+
+    with col3:
+        target = st.selectbox("Nodo destino", options=nodes, index=len(nodes) - 1)
+
+    st.subheader("Red original")
+
+    original_fig = create_network_plot(
+        graph,
+        title="Red ponderada",
+        edge_label="weight",
+    )
+
+    st.plotly_chart(original_fig, use_container_width=True)
+
+    if st.button("Resolver ruta más corta", type="primary"):
+        result = run_shortest_path(
+            graph=graph,
+            source=source,
+            target=target,
+            method=method,
         )
 
-        nodes = list(graph.nodes())
+        st.success("Solución encontrada correctamente.")
 
-        with col2:
-            source = st.selectbox("Nodo origen", options=nodes)
+        metric_col1, metric_col2 = st.columns(2)
 
-        with col3:
-            target = st.selectbox("Nodo destino", options=nodes, index=len(nodes) - 1)
+        with metric_col1:
+            st.metric("Distancia mínima", result["distance"])
 
-        st.subheader("Red original")
+        with metric_col2:
+            st.metric("Número de arcos en la ruta", len(result["path_edges"]))
 
-        original_fig = create_network_plot(
-            graph,
-            title="Red ponderada",
+        render_path(result["path"])
+
+        solution_fig = visualize_solution(
+            graph=graph,
+            solution_edges=result["path_edges"],
+            title="Ruta más corta resaltada",
             edge_label="weight",
         )
 
-        st.plotly_chart(original_fig, use_container_width=True)
+        st.plotly_chart(solution_fig, use_container_width=True)
 
-        if st.button("Resolver ruta más corta", type="primary"):
-            result = run_shortest_path(
-                graph=graph,
-                source=source,
-                target=target,
-                method=method,
-            )
+        result_table = pd.DataFrame(
+            result["path_edges"],
+            columns=["source", "target"],
+        )
 
-            st.success("Solución encontrada correctamente.")
+        result_table["order"] = range(1, len(result_table) + 1)
+        result_table["method"] = result["method"]
+        result_table["total_distance"] = result["distance"]
 
-            metric_col1, metric_col2 = st.columns(2)
+        st.subheader("Arcos seleccionados")
 
-            with metric_col1:
-                st.metric("Distancia mínima", result["distance"])
+        st.dataframe(result_table, use_container_width=True)
 
-            with metric_col2:
-                st.metric("Número de arcos en la ruta", len(result["path_edges"]))
-
-            render_path(result["path"])
-
-            solution_fig = visualize_solution(
-                graph=graph,
-                solution_edges=result["path_edges"],
-                title="Ruta más corta resaltada",
-                edge_label="weight",
-            )
-
-            st.plotly_chart(solution_fig, use_container_width=True)
-
-            result_table = pd.DataFrame(
-                result["path_edges"],
-                columns=["source", "target"],
-            )
-
-            result_table["order"] = range(1, len(result_table) + 1)
-            result_table["method"] = result["method"]
-            result_table["total_distance"] = result["distance"]
-
-            st.subheader("Arcos seleccionados")
-
-            st.dataframe(result_table, use_container_width=True)
-
-            csv_data = dataframe_to_csv_bytes(result_table)
-            excel_data = dataframe_to_excel_bytes(result_table, sheet_name="shortest_path")
-
-            download_col1, download_col2 = st.columns(2)
-
-            with download_col1:
-                st.download_button(
-                    label="Descargar resultado CSV",
-                    data=csv_data,
-                    file_name="shortest_path_result.csv",
-                    mime="text/csv",
-                )
-
-            with download_col2:
-                st.download_button(
-                    label="Descargar resultado Excel",
-                    data=excel_data,
-                    file_name="shortest_path_result.xlsx",
-                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                )
-
-    except GraphValidationError as error:
-        st.error(f"Error de validación: {error}")
-
-    except AlgorithmExecutionError as error:
-        st.error(f"Error al ejecutar el algoritmo: {error}")
-
-    except Exception as error:
-        st.error(f"Error inesperado: {error}")
+        render_download_buttons(
+            result_table,
+            csv_filename="shortest_path_result.csv",
+            excel_filename="shortest_path_result.xlsx",
+            sheet_name="shortest_path",
+        )
