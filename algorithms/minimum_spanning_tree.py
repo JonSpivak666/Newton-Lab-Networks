@@ -31,5 +31,15 @@ def solve_minimum_spanning_tree(graph, method="kruskal"):
             "method": method,
         }
 
-    except Exception as error:
-        raise AlgorithmExecutionError(str(error))
+    except AlgorithmExecutionError:
+        raise
+
+    except nx.NetworkXError as error:
+        raise AlgorithmExecutionError(
+            f"Error de NetworkX al calcular el árbol de expansión mínima: {error}"
+        ) from error
+
+    except (ValueError, TypeError) as error:
+        raise AlgorithmExecutionError(
+            f"Datos inválidos en la red: {error}"
+        ) from error

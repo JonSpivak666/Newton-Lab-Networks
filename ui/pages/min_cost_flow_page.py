@@ -1,7 +1,7 @@
 import pandas as pd
 import streamlit as st
 
-from core.exceptions import AlgorithmExecutionError, GraphValidationError
+from core.exceptions import AlgorithmExecutionError, ExportError, FileImportError, GraphValidationError
 from services.graph_service import create_graph_from_dataframes
 from services.optimization_service import run_minimum_cost_flow
 from services.import_service import (
@@ -99,8 +99,17 @@ def render_min_cost_flow_page():
             key="min_cost_edges_file_uploader",
         )
 
-    nodes_source = _load_nodes_file(uploaded_nodes_file)
-    edges_source = _load_edges_file(uploaded_edges_file)
+    try:
+        nodes_source = _load_nodes_file(uploaded_nodes_file)
+    except FileImportError as error:
+        st.error(f"Error al importar archivo de nodos: {error}")
+        return
+
+    try:
+        edges_source = _load_edges_file(uploaded_edges_file)
+    except FileImportError as error:
+        st.error(f"Error al importar archivo de arcos: {error}")
+        return
 
     st.subheader("Nodos: oferta, demanda y transbordo")
 
@@ -198,6 +207,9 @@ def render_min_cost_flow_page():
 
     except AlgorithmExecutionError as error:
         st.error(f"Error al ejecutar el algoritmo: {error}")
+
+    except ExportError as error:
+        st.error(f"Error al exportar resultados: {error}")
 
     except Exception as error:
         st.error(f"Error inesperado: {error}")

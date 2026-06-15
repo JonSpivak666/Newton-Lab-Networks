@@ -81,5 +81,20 @@ def solve_maximum_flow(graph, source, sink, method="edmonds_karp"):
             "method": method,
         }
 
-    except Exception as error:
-        raise AlgorithmExecutionError(str(error))
+    except AlgorithmExecutionError:
+        raise
+
+    except nx.NetworkXUnbounded as error:
+        raise AlgorithmExecutionError(
+            f"El flujo es ilimitado en la red: {error}"
+        ) from error
+
+    except nx.NetworkXError as error:
+        raise AlgorithmExecutionError(
+            f"Error de NetworkX al calcular el flujo máximo: {error}"
+        ) from error
+
+    except (ValueError, TypeError) as error:
+        raise AlgorithmExecutionError(
+            f"Datos inválidos en la red: {error}"
+        ) from error

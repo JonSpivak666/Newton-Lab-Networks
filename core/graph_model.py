@@ -4,6 +4,8 @@ from typing import Optional
 import networkx as nx
 import pandas as pd
 
+from core.exceptions import GraphValidationError
+
 
 @dataclass
 class GraphInputData:
@@ -21,20 +23,32 @@ class GraphModel:
         graph = nx.DiGraph() if self.data.directed else nx.Graph()
 
         if self.data.nodes is not None and not self.data.nodes.empty:
-            for _, row in self.data.nodes.iterrows():
+            for idx, row in self.data.nodes.iterrows():
                 node = str(row["node"])
-                supply = float(row.get("supply", 0))
+                try:
+                    supply = float(row.get("supply", 0))
+                except (ValueError, TypeError) as error:
+                    raise GraphValidationError(
+                        f"Valor de oferta/demanda inválido en nodo '{node}' "
+                        f"(fila {idx}): {row.get('supply')}"
+                    ) from error
                 graph.add_node(node, supply=supply)
 
-        for _, row in self.data.edges.iterrows():
+        for idx, row in self.data.edges.iterrows():
             source = str(row["source"])
             target = str(row["target"])
 
-            attributes = {
-                "weight": float(row.get("weight", 1)),
-                "capacity": float(row.get("capacity", 0)),
-                "cost": float(row.get("cost", 0)),
-            }
+            try:
+                attributes = {
+                    "weight": float(row.get("weight", 1)),
+                    "capacity": float(row.get("capacity", 0)),
+                    "cost": float(row.get("cost", 0)),
+                }
+            except (ValueError, TypeError) as error:
+                raise GraphValidationError(
+                    f"Valor numérico inválido en arco ({source}, {target}) "
+                    f"(fila {idx}): {error}"
+                ) from error
 
             graph.add_edge(source, target, **attributes)
 
