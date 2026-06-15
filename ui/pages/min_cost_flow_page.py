@@ -1,6 +1,7 @@
 import pandas as pd
 import streamlit as st
 
+from config.constants import MAX_UPLOAD_SIZE_MB
 from core.exceptions import AlgorithmExecutionError, GraphValidationError
 from services.graph_service import create_graph_from_dataframes
 from services.optimization_service import run_minimum_cost_flow
@@ -87,14 +88,14 @@ def render_min_cost_flow_page():
 
     with upload_col1:
         uploaded_nodes_file = st.file_uploader(
-            "Cargar nodos CSV o XLSX",
+            f"Cargar nodos CSV o XLSX (máx. {MAX_UPLOAD_SIZE_MB} MB)",
             type=["csv", "xlsx"],
             key="min_cost_nodes_file_uploader",
         )
 
     with upload_col2:
         uploaded_edges_file = st.file_uploader(
-            "Cargar arcos CSV o XLSX",
+            f"Cargar arcos CSV o XLSX (máx. {MAX_UPLOAD_SIZE_MB} MB)",
             type=["csv", "xlsx"],
             key="min_cost_edges_file_uploader",
         )

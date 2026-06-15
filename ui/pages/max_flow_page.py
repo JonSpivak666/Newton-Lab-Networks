@@ -1,6 +1,7 @@
 import pandas as pd
 import streamlit as st
 
+from config.constants import MAX_UPLOAD_SIZE_MB
 from core.exceptions import AlgorithmExecutionError, GraphValidationError
 from services.graph_service import create_graph_from_dataframes
 from services.optimization_service import run_maximum_flow
@@ -50,7 +51,7 @@ def render_max_flow_page():
     )
 
     uploaded_file = st.file_uploader(
-        "Cargar archivo de arcos CSV o XLSX",
+        f"Cargar archivo de arcos CSV o XLSX (máx. {MAX_UPLOAD_SIZE_MB} MB)",
         type=["csv", "xlsx"],
         key="max_flow_file_uploader",
     )
