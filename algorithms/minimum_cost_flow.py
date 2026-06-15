@@ -8,12 +8,23 @@ def solve_minimum_cost_flow(graph):
         working_graph = nx.DiGraph()
 
         for node, data in graph.nodes(data=True):
-            supply = data.get("supply", 0)
-            working_graph.add_node(node, demand=-int(supply))
+            raw_supply = data.get("supply", 0)
+            try:
+                supply = int(raw_supply)
+            except (ValueError, TypeError) as error:
+                raise AlgorithmExecutionError(
+                    f"Valor de oferta/demanda inválido en nodo '{node}': {raw_supply}"
+                ) from error
+            working_graph.add_node(node, demand=-supply)
 
         for u, v, data in graph.edges(data=True):
-            capacity = int(data.get("capacity", 0))
-            cost = int(data.get("cost", 0))
+            try:
+                capacity = int(data.get("capacity", 0))
+                cost = int(data.get("cost", 0))
+            except (ValueError, TypeError) as error:
+                raise AlgorithmExecutionError(
+                    f"Valor numérico inválido en arco ({u}, {v}): {error}"
+                ) from error
 
             working_graph.add_edge(
                 u,
@@ -62,10 +73,25 @@ def solve_minimum_cost_flow(graph):
             "flow_edge_pairs": [(item["source"], item["target"]) for item in flow_edges],
         }
 
-    except nx.NetworkXUnfeasible:
+    except AlgorithmExecutionError:
+        raise
+
+    except nx.NetworkXUnfeasible as error:
         raise AlgorithmExecutionError(
             "El problema no es factible. Revisa ofertas, demandas y capacidades."
-        )
+        ) from error
 
-    except Exception as error:
-        raise AlgorithmExecutionError(str(error))
+    except nx.NetworkXUnbounded as error:
+        raise AlgorithmExecutionError(
+            "El problema no tiene solución acotada. Revisa las capacidades de la red."
+        ) from error
+
+    except nx.NetworkXError as error:
+        raise AlgorithmExecutionError(
+            f"Error de NetworkX al calcular el flujo a costo mínimo: {error}"
+        ) from error
+
+    except (ValueError, TypeError) as error:
+        raise AlgorithmExecutionError(
+            f"Datos inválidos en la red: {error}"
+        ) from error

@@ -47,10 +47,25 @@ def solve_shortest_path(graph, source, target, method="dijkstra"):
             "method": method,
         }
 
-    except nx.NetworkXNoPath:
+    except AlgorithmExecutionError:
+        raise
+
+    except nx.NetworkXNoPath as error:
         raise AlgorithmExecutionError(
             f"No existe una ruta entre el nodo {source} y el nodo {target}."
-        )
+        ) from error
 
-    except Exception as error:
-        raise AlgorithmExecutionError(str(error))
+    except nx.NodeNotFound as error:
+        raise AlgorithmExecutionError(
+            f"Nodo no encontrado en la red: {error}"
+        ) from error
+
+    except nx.NetworkXError as error:
+        raise AlgorithmExecutionError(
+            f"Error de NetworkX al calcular la ruta más corta: {error}"
+        ) from error
+
+    except (ValueError, TypeError) as error:
+        raise AlgorithmExecutionError(
+            f"Datos inválidos en la red: {error}"
+        ) from error

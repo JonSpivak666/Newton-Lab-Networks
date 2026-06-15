@@ -1,7 +1,7 @@
 import pandas as pd
 import streamlit as st
 
-from core.exceptions import AlgorithmExecutionError, GraphValidationError
+from core.exceptions import AlgorithmExecutionError, ExportError, FileImportError, GraphValidationError
 from services.graph_service import create_graph_from_dataframes
 from services.optimization_service import run_shortest_path
 from services.import_service import load_edges_from_csv, load_edges_from_excel
@@ -56,7 +56,11 @@ def render_shortest_path_page():
         key="shortest_path_file_uploader",
     )
 
-    edges_source = _load_edges_file(uploaded_file)
+    try:
+        edges_source = _load_edges_file(uploaded_file)
+    except FileImportError as error:
+        st.error(f"Error al importar archivo: {error}")
+        return
 
     st.subheader("Datos de la red")
 
@@ -169,6 +173,9 @@ def render_shortest_path_page():
 
     except AlgorithmExecutionError as error:
         st.error(f"Error al ejecutar el algoritmo: {error}")
+
+    except ExportError as error:
+        st.error(f"Error al exportar resultados: {error}")
 
     except Exception as error:
         st.error(f"Error inesperado: {error}")
